@@ -44,6 +44,9 @@ class Settings:
     facebook: dict = field(default_factory=dict)
     fb_page_id: str = ""
     fb_page_token: str = ""
+    instagram: dict = field(default_factory=dict)
+    ig_access_token: str = ""
+    ig_user_id: str = ""
 
 
 def _int_or_none(value: Optional[str]) -> Optional[int]:
@@ -110,4 +113,7 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
         facebook=dict(cfg.get("facebook") or {}),
         fb_page_id=os.getenv("FB_PAGE_ID", "").strip(),
         fb_page_token=os.getenv("FB_PAGE_TOKEN", "").strip(),
+        instagram=dict(cfg.get("instagram") or {}),
+        ig_access_token=os.getenv("IG_ACCESS_TOKEN", "").strip(),
+        ig_user_id=os.getenv("IG_USER_ID", "").strip(),
     )

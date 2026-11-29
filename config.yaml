@@ -76,6 +76,16 @@ facebook:
   kinds: [news, analysis, lesson, morning]   # الاستطلاعات وأفكار التداول ما كيتنشروش فـ فيسبوك
   max_hashtags: 5
 
+# ===== 🎬 فيديوهات إنستغرام -> القناة (الغلاف + الرابط) =====
+instagram:
+  enabled: false              # كيتشعل ملي يكون IG_ACCESS_TOKEN ولا FB_PAGE_TOKEN مربوط بحساب إنستغرام
+  username: ""                # حساب إنستغرام ديالك
+  channel_handle: financemante   # باش نتأكدو من t.me/s بلي الفيديو ما تنشرش جوج مرات
+  check_minutes: 10
+  max_age_hours: 48           # فيديو قديم كثر من هادشي ما كيتنشرش
+  title: "🎬 فيديو جديد على إنستغرام"
+  link_text: "👈 شاهد الفيديو كاملاً"
+
 # ===== ☀️ ملخص الصباح: الأسعار + أهم الأخبار + أحداث اليوم =====
 morning_brief:
   enabled: true

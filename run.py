@@ -80,6 +80,10 @@ async def run_bot(settings) -> None:
         ideas_pub = Publisher(settings.bot_token, settings.ideas["channel"], settings.dry_run)
         tasks.append(asyncio.create_task(ideas_loop(settings, storage, ideas_pub, alert)))
 
+    if settings.instagram.get("enabled"):
+        from bot.instagram import instagram_loop
+        tasks.append(asyncio.create_task(instagram_loop(settings, storage, publisher, alert)))
+
     if settings.promo.get("enabled"):
         from bot.promo import promo_loop
         tasks.append(asyncio.create_task(
@@ -176,6 +180,12 @@ async def run_once(settings) -> None:
                 await post_due_poll(settings, storage, rewriter, publisher, pipeline)
             except Exception as exc:
                 log.warning("Poll failed (will retry next run): %s", exc)
+        if settings.instagram.get("enabled"):
+            from bot.instagram import share_new_videos
+            try:
+                await share_new_videos(settings, storage, publisher)
+            except Exception as exc:
+                log.warning("Instagram failed (will retry next run): %s", exc)
         if settings.ideas.get("enabled") and settings.ideas.get("channel"):
             from bot.ideas import follow_ideas, post_due_idea
             ideas_pub = Publisher(settings.bot_token, settings.ideas["channel"], settings.dry_run)

@@ -488,3 +488,45 @@ class TradeIdeaTests(_ut.TestCase):
             self.assertLess(idea.stop, idea.entry_low)
             self.assertGreater(idea.tp2, idea.tp1)
             self.assertGreaterEqual(idea.rr, 1.5 - 1e-9)
+
+
+class InstagramTests(_ut.TestCase):
+    def test_video_text_and_flow(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+        from bot import instagram
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000")
+        vid = {"id": "1", "media_type": "VIDEO", "media_product_type": "REELS",
+               "permalink": "https://www.instagram.com/reel/ABC123/", "timestamp": now,
+               "caption": "كيفاش تبدا فالتداول؟ 📈\nشرح بسيط\n#trading @someone https://x.com"}
+        pic = {"id": "2", "media_type": "IMAGE", "permalink": "https://www.instagram.com/p/Z/", "timestamp": now}
+        self.assertTrue(instagram.is_video(vid))
+        self.assertFalse(instagram.is_video(pic))
+        self.assertEqual(instagram.shortcode(vid["permalink"]), "ABC123")
+        text = instagram.build_text(vid, {})
+        self.assertIn('href="https://www.instagram.com/reel/ABC123/"', text)
+        self.assertNotIn("#trading", text)
+        self.assertNotIn("@someone", text)
+
+        storage = Storage(Path(tempfile.mkdtemp()) / "t.db")
+        settings = SimpleNamespace(instagram={"channel_handle": ""})
+        sent = []
+
+        class Pub:
+            dry_run = False
+            async def send_post(self, text, image, is_html=False):
+                sent.append(text)
+                return 7
+
+        listing = [[vid, pic], [dict(vid, id="3", permalink="https://www.instagram.com/reel/NEW1/"), vid]]
+
+        async def fake_fetch(client, s, limit=12):
+            return listing.pop(0)
+
+        with mock.patch.object(instagram, "fetch_media", fake_fetch):
+            n1 = asyncio.run(instagram.share_new_videos(settings, storage, Pub()))
+            n2 = asyncio.run(instagram.share_new_videos(settings, storage, Pub()))
+        self.assertEqual(n1, 0)          # first run only remembers
+        self.assertEqual(n2, 1)          # only the new video
+        self.assertIn("NEW1", sent[0])
