@@ -102,6 +102,9 @@ def due_slot(now: datetime, times: List[str], done: set, grace_hours: float = 3)
 
 async def post_due_lesson(settings, storage, rewriter, publisher, pipeline) -> bool:
     """Posts the lesson of the current slot if one is due. Returns True if something was posted."""
+    from .heartbeat import may_publish
+    if not may_publish():  # standby: wait, the slot stays open
+        return False
     cfg = settings.lessons
     if not cfg.get("enabled"):
         return False

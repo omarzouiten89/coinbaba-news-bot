@@ -53,6 +53,9 @@ async def poll_already_in_channel(public_name: str, since_utc: datetime) -> bool
 
 
 async def post_due_poll(settings, storage, rewriter, publisher, pipeline=None) -> bool:
+    from .heartbeat import may_publish
+    if not may_publish():  # standby: wait, the slot stays open
+        return False
     cfg = settings.polls
     if not cfg.get("enabled"):
         return False

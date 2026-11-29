@@ -389,6 +389,9 @@ def _channel(cfg) -> str:
 
 
 async def post_due_idea(settings, storage, publisher, force: bool = False) -> int:
+    from .heartbeat import may_publish
+    if not may_publish():  # standby: wait, the slot stays open
+        return 0
     cfg = getattr(settings, "ideas", {}) or {}
     if not cfg.get("enabled") or not _channel(cfg):
         return 0
@@ -425,6 +428,8 @@ async def post_due_idea(settings, storage, publisher, force: bool = False) -> in
         tip = random.choice(TIPS)
         chart = await asyncio.to_thread(render_chart, candles, idea, handle)
         msg_id = await publisher.send_post(build_text(idea, tip, handle), chart, is_html=True)
+        if msg_id is None and not publisher.dry_run:
+            continue   # standby: GitHub posts the ideas, don't follow one we never sent
         storage.set(f"idea:{now:%Y-%m-%d}:{idea.ticker}", json.dumps({
             **{k: v for k, v in asdict(idea).items() if k != "reasons"},
             "entry": idea.entry, "message_id": msg_id, "posted_at": time.time(),
@@ -497,6 +502,9 @@ def result_text(data: dict, event: str, price: float) -> str:
 
 
 async def follow_ideas(settings, storage, publisher) -> int:
+    from .heartbeat import may_publish
+    if not may_publish():
+        return 0
     cfg = getattr(settings, "ideas", {}) or {}
     channel = _channel(cfg)
     if not cfg.get("enabled") or not channel:

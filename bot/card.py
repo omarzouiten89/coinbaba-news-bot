@@ -27,6 +27,7 @@ FONT_CANDIDATES = [
 
 
 LATIN_FONT_CANDIDATES = [
+    ASSETS / "fonts" / "NotoSans-Bold.ttf",
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
     Path("/System/Library/Fonts/Helvetica.ttc"),
     Path("/System/Library/Fonts/SFNS.ttf"),
@@ -70,22 +71,53 @@ def _ar(text: str) -> str:
     return get_display(arabic_reshaper.reshape(text))
 
 
-def _runs(visual: str) -> List[tuple]:
-    """Splits a visual-order line into (is_digit_run, text) pieces: digits use the Latin font."""
+_CMAPS: dict = {}
+
+
+def _has_glyph(font, ch: str) -> bool:
+    """True when the font really contains this character (else it would draw a box)."""
+    path = getattr(font, "path", None)
+    if not path:
+        return True
+    if path not in _CMAPS:
+        try:
+            from fontTools.ttLib import TTFont
+            _CMAPS[path] = set(TTFont(path, fontNumber=getattr(font, "index", 0) or 0).getBestCmap())
+        except Exception:
+            _CMAPS[path] = None
+    cmap = _CMAPS[path]
+    return True if cmap is None else ord(ch) in cmap
+
+
+def _runs(visual: str, ar_font=None) -> List[tuple]:
+    """Splits a visual-order line into (use_latin_font, text) pieces.
+    Digits always use the Latin font, and so does any sign the Arabic font lacks (: . - % ( ) ...)."""
     import re
-    return [(bool(re.fullmatch(r"[0-9.,%$:+\-]+", part)), part)
-            for part in re.split(r"([0-9][0-9.,%$:+\-]*)", visual) if part]
+    pieces: List[tuple] = []
+    for part in re.split(r"([0-9][0-9.,%$:+\-]*)", visual):
+        if not part:
+            continue
+        if re.fullmatch(r"[0-9][0-9.,%$:+\-]*", part):
+            pieces.append((True, part))
+            continue
+        for ch in part:
+            latin = ar_font is not None and not ch.isspace() and not _has_glyph(ar_font, ch)
+            if pieces and (pieces[-1][0] == latin or ch.isspace()):
+                pieces[-1] = (pieces[-1][0], pieces[-1][1] + ch)
+            else:
+                pieces.append((latin, ch))
+    return pieces
 
 
 def _mixed_width(draw: ImageDraw.ImageDraw, visual: str, ar_font, latin_font) -> float:
-    return sum(draw.textlength(t, font=latin_font if d else ar_font) for d, t in _runs(visual))
+    return sum(draw.textlength(t, font=latin_font if d else ar_font) for d, t in _runs(visual, ar_font))
 
 
 def _draw_mixed_right(draw: ImageDraw.ImageDraw, right: int, y: int, visual: str, ar_font, latin_font, fill) -> None:
     """Draws a line ending at `right`, Arabic glyphs with the Arabic font and 0-9 with the Latin font."""
     x = right - _mixed_width(draw, visual, ar_font, latin_font)
     baseline = y + ar_font.getmetrics()[0]  # both fonts sit on the same baseline
-    for is_digit, text in _runs(visual):
+    for is_digit, text in _runs(visual, ar_font):
         font = latin_font if is_digit else ar_font
         draw.text((x, baseline), text, font=font, fill=fill, anchor="ls")
         x += draw.textlength(text, font=font)

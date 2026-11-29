@@ -129,6 +129,10 @@ class Pipeline:
         self.storage.unmark_seen("fp:" + fingerprint(item.text))
 
     async def handle(self, item: Item) -> Optional[int]:
+        from .heartbeat import may_publish
+        if not may_publish():  # the Mac just woke up / can't reach GitHub: GitHub posts this one
+            log.info("Standby: %s left to GitHub", item.key)
+            return None
         today = self.local_date()
         rules = item.rules
         is_news = rules.kind != "analysis"

@@ -122,7 +122,11 @@ class MirrorPublisher:
             log.info("Download failed %s: %s", url[:80], exc)
             return None
 
-    async def _call(self, method: str, data: dict, files: Optional[dict] = None) -> dict:
+    async def _call(self, method: str, data: dict, files: Optional[dict] = None):
+        from .heartbeat import may_publish
+        if not may_publish():
+            log.info("Standby: %s not sent (GitHub is the active bot)", method)
+            return []
         for _ in range(5):
             r = (await self.client.post(self.api + method, data=data, files=files)).json()
             if r.get("ok"):
@@ -237,6 +241,9 @@ def mirror_footer(cfg: dict) -> str:
 async def run_mirror(cfg: dict, bot_token: str, storage, silent: bool = True, backfill: bool = False,
                      delay: float = 3.0, limit: Optional[int] = None) -> int:
     """New posts of the source -> target. First run without backfill only remembers where we are."""
+    from .heartbeat import may_publish
+    if not may_publish():  # standby: wait, the slot stays open
+        return 0
     source = str(cfg["source"]).lstrip("@")
     key = f"mirror:{source}:last_id"
     last = int(storage.get(key) or 0)

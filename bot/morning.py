@@ -194,6 +194,9 @@ def visible_length(html_text: str) -> int:
 
 
 async def post_due_brief(settings, storage, rewriter, publisher, pipeline) -> bool:
+    from .heartbeat import may_publish
+    if not may_publish():  # standby: wait, the slot stays open
+        return False
     cfg = settings.morning
     if not cfg.get("enabled"):
         return False

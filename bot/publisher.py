@@ -12,11 +12,14 @@ from typing import Dict, List, Optional, Union
 
 import httpx
 
+from .heartbeat import may_publish
 from .reactions import react
 from .textutils import to_telegram_html
 
 log = logging.getLogger(__name__)
 
+STANDBY_METHODS = {"sendPhoto", "sendMessage", "sendPoll", "sendMediaGroup", "sendVideo", "sendVoice",
+                   "sendAudio"}
 CAPTION_LIMIT = 1024
 MESSAGE_LIMIT = 4096
 
@@ -38,6 +41,10 @@ class Publisher:
         self.facebook = None  # optional FacebookPage: posts with `fb_kind` are copied there too
 
     async def _call(self, method: str, data: dict, files: Optional[dict] = None) -> dict:
+        if method in STANDBY_METHODS and str(data.get("chat_id", "")).startswith(("-", "@")) \
+                and not may_publish():
+            log.info("Standby: %s not sent (GitHub is the active bot)", method)
+            return {"message_id": None}
         for attempt in range(4):
             try:
                 resp = await self._client.post(self.base + method, data=data, files=files)
@@ -69,10 +76,10 @@ class Publisher:
             message_id = await self._send_telegram_post(text, image, silent, is_html)
         except PublishError:
             # Telegram is down (e.g. wrong BOT_TOKEN): the Page still gets the post, then the error is reported.
-            if self.facebook and fb_kind:
+            if self.facebook and fb_kind and may_publish():
                 await self.facebook.maybe_post(text, image, fb_kind, importance, is_html)
             raise
-        if self.facebook and fb_kind:
+        if self.facebook and fb_kind and may_publish():
             await self.facebook.maybe_post(text, image, fb_kind, importance, is_html)
         return message_id
 
