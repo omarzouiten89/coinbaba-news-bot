@@ -258,8 +258,26 @@ def _weekend_layer() -> Image.Image:
 THEMES = {"friday": _friday_layer, "weekend": _weekend_layer}
 
 
+# The owner's choice: the posts carry the personal photo exactly as it is, with nothing written on it.
+PHOTO_ONLY = True
+
+
+def clean_photo() -> Optional[bytes]:
+    """assets/photo.jpg as is (re-saved as JPEG), no text, no logo, no frame."""
+    path = ASSETS / "photo.jpg"
+    if not path.exists():
+        return None
+    out = io.BytesIO()
+    Image.open(path).convert("RGB").save(out, format="JPEG", quality=95)
+    return out.getvalue()
+
+
 def render_card(title: str, badge: str = "معلومة اليوم", handle: str = "@financemante",
                 subtitle: str = "", theme: str = "") -> bytes:
+    if PHOTO_ONLY:
+        photo = clean_photo()
+        if photo is not None:
+            return photo
     img = _background()
     if theme in THEMES:
         fl = THEMES[theme]()
