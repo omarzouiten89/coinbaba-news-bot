@@ -17,10 +17,10 @@ telegram_channels:
   # --- قنوات التحليل (كتترجم للعربية، والشارت كيتنشر معاها) ---
   - name: "@glassnode"
     kind: analysis
-    daily_max: 3
+    daily_max: 1
   - name: "@cryptoquant_official"
     kind: analysis
-    daily_max: 2
+    daily_max: 1
 
 # المواقع الإخبارية (RSS)
 rss_feeds:
@@ -33,7 +33,7 @@ rss_feeds:
   - name: FXStreet Gold
     url: https://www.fxstreet.com/rss/analysis
     kind: analysis
-    daily_max: 2
+    daily_max: 1
     keywords: ["gold", "xau"]   # غير تحليلات الذهب
 
 # أقصى عدد ديال الأخبار فالنهار (التحليلات والمعلومات والاستطلاعات عندهم الحد ديالهم)

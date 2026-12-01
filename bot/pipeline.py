@@ -175,7 +175,7 @@ class Pipeline:
         if rules.keywords and not any(k in item.text.lower() for k in rules.keywords):
             log.info("Skip (no keyword match) %s", item.key)
             return None
-        if is_news and not on_topic(item.text, self.settings.news_topics):
+        if not on_topic(item.text, self.settings.news_topics):  # news and analyses alike
             log.info("Skip (not gold / bitcoin / big stocks) %s", item.key)
             return None
         too_soon = is_news and self.news_too_soon()
