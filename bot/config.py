@@ -39,6 +39,8 @@ class Settings:
     mirrors: list = field(default_factory=list)
     ideas: dict = field(default_factory=dict)
     news_min_importance: int = 0
+    news_topics: list = field(default_factory=list)  # news must mention one of these (word match)
+    news_min_gap_minutes: int = 0  # least time between two news posts (breaking news ignore it)
     quiet_hours: dict = field(default_factory=dict)
     silent_news: bool = False
     facebook: dict = field(default_factory=dict)
@@ -108,6 +110,8 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
         mirrors=list(cfg.get("mirrors") or []),
         ideas=dict(cfg.get("trade_ideas") or {}),
         news_min_importance=int(cfg.get("news_min_importance") or 0),
+        news_topics=list(cfg.get("news_topics") or []),
+        news_min_gap_minutes=int(cfg.get("news_min_gap_minutes") or 0),
         quiet_hours=dict(cfg.get("quiet_hours") or {}),
         silent_news=bool(cfg.get("silent_news", False)),
         facebook=dict(cfg.get("facebook") or {}),

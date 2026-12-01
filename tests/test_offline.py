@@ -530,3 +530,25 @@ class InstagramTests(_ut.TestCase):
         self.assertEqual(n1, 0)          # first run only remembers
         self.assertEqual(n2, 1)          # only the new video
         self.assertIn("NEW1", sent[0])
+
+
+class NewsTopicTests(_ut.TestCase):
+    def test_topics_and_gap(self):
+        import tempfile
+        from types import SimpleNamespace
+        from bot.pipeline import Pipeline, on_topic
+        topics = ["gold", "bitcoin", "meta", "الذهب"]
+        self.assertTrue(on_topic("Gold rallies", topics))
+        self.assertTrue(on_topic("ارتفاع الذهب اليوم", topics))
+        self.assertFalse(on_topic("MetaMask update", topics))
+        self.assertFalse(on_topic("Solana news", topics))
+        self.assertTrue(on_topic("anything", []))
+        storage = Storage(Path(tempfile.mkdtemp()) / "t.db")
+        p = Pipeline.__new__(Pipeline)
+        p.storage, p.settings = storage, SimpleNamespace(news_min_gap_minutes=90)
+        self.assertFalse(p.news_too_soon())
+        storage.add_post("2026-12-01", "x", "k", "crypto", "h", "t", 1)
+        self.assertTrue(p.news_too_soon())
+        storage.add_post("2026-12-01", "x", "k2", "lesson", "h", "t", 2)
+        p.settings.news_min_gap_minutes = 0
+        self.assertFalse(p.news_too_soon())

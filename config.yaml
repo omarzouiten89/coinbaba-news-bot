@@ -37,7 +37,20 @@ rss_feeds:
     keywords: ["gold", "xau"]   # غير تحليلات الذهب
 
 # أقصى عدد ديال الأخبار فالنهار (التحليلات والمعلومات والاستطلاعات عندهم الحد ديالهم)
-daily_limit: 20
+daily_limit: 8
+
+# أقل وقت بين خبرين (بالدقائق) باش يتفرقو على النهار. الخبر العاجل الكبير ما كيتسناش.
+news_min_gap_minutes: 90
+
+# غير الأخبار اللي فيها هاد المواضيع: الذهب، البيتكوين، الأسهم الكبار
+news_topics: [
+  gold, xau, bullion,
+  bitcoin, btc,
+  nvidia, nvda, apple, aapl, microsoft, msft, amazon, amzn, alphabet, google, googl,
+  meta, tesla, tsla, "s&p 500", "s&p", sp500, nasdaq, "dow jones", "wall street", "magnificent seven",
+  الذهب, ذهب, البيتكوين, بيتكوين, بتكوين, البتكوين,
+  إنفيديا, انفيديا, آبل, أبل, مايكروسوفت, أمازون, ألفابت, جوجل, غوغل, ميتا, تسلا, ناسداك, "وول ستريت"
+]
 
 # الأخبار خاصها تكون مهمة: نقطة من 10 (6 = فوق العادي). Cointelegraph عندو 8.
 news_min_importance: 6

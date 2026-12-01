@@ -80,6 +80,13 @@ class Storage:
             "SELECT COUNT(*) FROM posts WHERE local_date=? AND COALESCE(category,'') NOT IN ('lesson','analysis')",
             (local_date,)).fetchone()[0]
 
+    def last_news_at(self) -> Optional[str]:
+        """created_at (UTC ISO) of the latest news post, or None."""
+        row = self.db.execute(
+            "SELECT MAX(created_at) FROM posts WHERE COALESCE(category,'') NOT IN ('lesson','analysis')"
+        ).fetchone()
+        return row[0] if row else None
+
     def count_posts_by_source(self, local_date: str, source: str) -> int:
         return self.db.execute("SELECT COUNT(*) FROM posts WHERE local_date=? AND source=?",
                                (local_date, source)).fetchone()[0]

@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Awaitable, Callable, List, Optional
 
 import httpx
@@ -24,6 +25,18 @@ from .textutils import fingerprint, fit, remove_links_and_mentions
 log = logging.getLogger(__name__)
 
 MIN_SOURCE_CHARS = 25
+
+
+def on_topic(text: str, topics: list) -> bool:
+    """True when `topics` is empty or the text mentions one of them as a whole word."""
+    if not topics:
+        return True
+    low = text.lower()
+    for t in topics:
+        t = str(t).lower()
+        if re.search(r"(?<![\w])" + re.escape(t) + r"(?![\w])", low):
+            return True
+    return False
 
 
 class Pipeline:
@@ -123,6 +136,17 @@ class Pipeline:
         start, end = sh * 60 + sm, eh * 60 + em
         return start <= cur < end if start < end else (cur >= start or cur < end)
 
+    def news_too_soon(self) -> bool:
+        gap = self.settings.news_min_gap_minutes
+        last = self.storage.last_news_at()
+        if not gap or not last:
+            return False
+        try:
+            then = datetime.fromisoformat(last)
+        except ValueError:
+            return False
+        return (datetime.now(timezone.utc) - then).total_seconds() < gap * 60
+
     def defer(self, item: Item) -> None:
         """Forget the item so the source loop offers it again later (e.g. after quiet hours)."""
         self.storage.unmark_seen(item.key)
@@ -151,6 +175,10 @@ class Pipeline:
         if rules.keywords and not any(k in item.text.lower() for k in rules.keywords):
             log.info("Skip (no keyword match) %s", item.key)
             return None
+        if is_news and not on_topic(item.text, self.settings.news_topics):
+            log.info("Skip (not gold / bitcoin / big stocks) %s", item.key)
+            return None
+        too_soon = is_news and self.news_too_soon()
         if rules.daily_max is not None and self.storage.count_posts_by_source(today, item.source) >= rules.daily_max:
             log.info("Skip (daily max %d reached for %s) %s", rules.daily_max, item.source, item.key)
             return None
@@ -175,6 +203,10 @@ class Pipeline:
             log.info("Not published (importance %d < %d): %s", decision.importance, min_importance, item.key)
             return None
         breaking = is_news and decision.breaking and decision.importance >= 9
+        if too_soon and not breaking:
+            log.info("Not published (less than %d min after the last news): %s",
+                     self.settings.news_min_gap_minutes, item.key)
+            return None
         if quiet and not breaking:
             log.info("Not published (quiet hours, not breaking): %s", item.key)
             return None
