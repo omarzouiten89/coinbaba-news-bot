@@ -273,17 +273,19 @@ async def idea_sample(settings) -> None:
 
 
 async def facebook_check(settings) -> None:
-    """Reads the Page name with the saved token: proves the keys work, publishes nothing."""
-    import httpx
-    if not (settings.fb_page_id and settings.fb_page_token):
-        sys.exit("❌ FB_PAGE_ID ولا FB_PAGE_TOKEN خاوي فـ .env")
-    version = (settings.facebook or {}).get("graph_version") or "v27.0"
-    async with httpx.AsyncClient(timeout=30) as client:
-        data = (await client.get(f"https://graph.facebook.com/{version}/{settings.fb_page_id}",
-                                 params={"fields": "name", "access_token": settings.fb_page_token})).json()
-    if "error" in data:
-        sys.exit("❌ فيسبوك رفض المفتاح: " + data["error"].get("message", "")[:200])
-    print(f"✅ المفتاح خدام. الصفحة: {data.get('name')}")
+    """Finds the Page with the saved token (by id, or by `page` in config.yaml): publishes nothing."""
+    from bot.facebook import FacebookPage
+    if not settings.fb_page_token:
+        sys.exit("❌ FB_PAGE_TOKEN خاوي")
+    page = FacebookPage(settings.fb_page_id, settings.fb_page_token, settings.facebook or {}, settings.timezone)
+    try:
+        await page._ensure_page()
+        times = await page._recent_post_times()
+    except Exception as exc:
+        sys.exit("❌ فيسبوك رفض المفتاح: " + str(exc)[:300])
+    finally:
+        await page.close()
+    print(f"✅ المفتاح خدام. الصفحة: {page.page_id} | منشورات اليوم: {len(times)}")
     print("   النشر: " + ("مشعول" if (settings.facebook or {}).get("enabled") else "مطفي (facebook.enabled فـ config.yaml)"))
 
 
