@@ -33,6 +33,15 @@ jobs:
             echo "No Mac heartbeat found"
           fi
 
+      # Manual runs only: proves the Facebook key works, even while the Mac is running. Publishes nothing.
+      - name: Facebook check
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+        run: pip install -q -r requirements.txt && python3 run.py facebook-check
+
       - uses: actions/setup-python@v5
         if: steps.mac.outputs.alive != 'true'
         with:
