@@ -219,7 +219,15 @@ async def post_due_brief(settings, storage, rewriter, publisher, pipeline) -> bo
     card = await asyncio.to_thread(render_card, look["title"], "صباح الخير",
                                    f"@{settings.target_channel_public}" if settings.target_channel_public else "",
                                    arabic_date(now), look["theme"])
-    await publisher.send_post(text, card, is_html=True, fb_kind="morning")
+    images = [card]
+    try:  # second image: Bitcoin, gold and the S&P 500 over 7 days (the photo never goes alone)
+        from .market_chart import market_chart
+        chart = await market_chart(now)
+        if chart:
+            images.append(chart)
+    except Exception as exc:
+        log.warning("Market chart failed, morning post with the photo only: %s", exc)
+    await publisher.send_album(text, images, fb_kind="morning")
     storage.set(key, "1")
     plain = html.unescape(re.sub(r"<[^>]+>", "", text))
     storage.add_post(f"{now:%Y-%m-%d}", "morning", key, "lesson", plain.splitlines()[0], plain, None)

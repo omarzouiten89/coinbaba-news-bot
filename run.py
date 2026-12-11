@@ -61,6 +61,10 @@ async def run_bot(settings) -> None:
         tasks.append(asyncio.create_task(
             lessons_loop(settings, storage, rewriter, publisher, pipeline, alert)))
 
+    if settings.news_slots.get("enabled"):
+        from bot.news_slots import news_slots_loop
+        tasks.append(asyncio.create_task(news_slots_loop(settings, storage, pipeline, alert)))
+
     if settings.mirrors:
         from bot.mirror import mirror_loop
         tasks.append(asyncio.create_task(mirror_loop(settings.mirrors, settings.bot_token, storage, alert)))
@@ -161,6 +165,12 @@ async def run_once(settings) -> None:
                 await post_due_lesson(settings, storage, rewriter, publisher, pipeline)
             except Exception as exc:
                 log.warning("Lesson failed (will retry next run): %s", exc)
+        if settings.news_slots.get("enabled"):
+            from bot.news_slots import post_due_news
+            try:
+                await post_due_news(settings, storage, pipeline)
+            except Exception as exc:
+                log.warning("News slot failed (will retry next run): %s", exc)
         for cfg in settings.mirrors:
             if cfg.get("enabled", True) and cfg.get("link"):
                 from bot.mirror import run_mirror

@@ -152,7 +152,9 @@ class Pipeline:
         self.storage.unmark_seen(item.key)
         self.storage.unmark_seen("fp:" + fingerprint(item.text))
 
-    async def handle(self, item: Item) -> Optional[int]:
+    async def handle(self, item: Item, featured: bool = False) -> Optional[int]:
+        """featured=True: the news of a fixed time slot (10:00, 15:00, 21:00): it skips the daily limit,
+        the gap between news and the per-source limit, and is not silent."""
         from .heartbeat import may_publish
         if not may_publish():  # the Mac just woke up / can't reach GitHub: GitHub posts this one
             log.info("Standby: %s left to GitHub", item.key)
@@ -164,7 +166,7 @@ class Pipeline:
         if quiet and not is_news:
             self.defer(item)  # analyses wait for the morning
             return None
-        if is_news and self.storage.count_news_on(today) >= self.settings.daily_limit:
+        if is_news and not featured and self.storage.count_news_on(today) >= self.settings.daily_limit:
             log.info("Daily news limit reached, skipping %s", item.key)
             if self.storage.get("limit_alert") != today:
                 self.storage.set("limit_alert", today)
@@ -178,8 +180,8 @@ class Pipeline:
         if not on_topic(item.text, self.settings.news_topics):  # news and analyses alike
             log.info("Skip (not gold / bitcoin / big stocks) %s", item.key)
             return None
-        too_soon = is_news and self.news_too_soon()
-        if rules.daily_max is not None and self.storage.count_posts_by_source(today, item.source) >= rules.daily_max:
+        too_soon = is_news and not featured and self.news_too_soon()
+        if not featured and rules.daily_max is not None and self.storage.count_posts_by_source(today, item.source) >= rules.daily_max:
             log.info("Skip (daily max %d reached for %s) %s", rules.daily_max, item.source, item.key)
             return None
 
@@ -216,12 +218,12 @@ class Pipeline:
             log.info("Rewrite too short, skipping %s", item.key)
             return None
 
-        silent = self.settings.silent_news and not breaking
+        silent = self.settings.silent_news and not breaking and not featured
         message_id = await self.publisher.send_post(text, item.image, silent=silent,
                                                     fb_kind="news" if is_news else "analysis",
                                                     importance=decision.importance)
         headline = text.splitlines()[0][:200]
-        category = "analysis" if not is_news else decision.category
+        category = "analysis" if not is_news else ("featured" if featured else decision.category)
         self.storage.add_post(today, item.source, item.key, category, headline, text, message_id)
         self.published += 1
         log.info("Published (%s) from %s: %s", decision.category, item.source, headline)

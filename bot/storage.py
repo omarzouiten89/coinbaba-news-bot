@@ -77,8 +77,11 @@ class Storage:
     def count_news_on(self, local_date: str) -> int:
         """News only: lessons and analyses have their own limits."""
         return self.db.execute(
-            "SELECT COUNT(*) FROM posts WHERE local_date=? AND COALESCE(category,'') NOT IN ('lesson','analysis')",
+            "SELECT COUNT(*) FROM posts WHERE local_date=? AND COALESCE(category,'') NOT IN ('lesson','analysis','featured')",
             (local_date,)).fetchone()[0]
+
+    def was_published(self, source_key: str) -> bool:
+        return self.db.execute("SELECT 1 FROM posts WHERE source_key=? LIMIT 1", (source_key,)).fetchone() is not None
 
     def last_news_at(self) -> Optional[str]:
         """created_at (UTC ISO) of the latest news post, or None."""
