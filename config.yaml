@@ -30,8 +30,8 @@ rss_feeds:
     min_importance: 8     # وخاصو يكون مهم بزاف (من 10)
   - name: CoinDesk
     url: https://www.coindesk.com/arc/outboundfeeds/rss/
-  - name: FXStreet Gold
-    url: https://www.fxstreet.com/rss/analysis
+  - name: FXEmpire Gold      # بدل FXStreet اللي ولى كيرجع 403
+    url: https://www.fxempire.com/api/v1/en/articles/rss/forecasts
     kind: analysis
     daily_max: 1
     keywords: ["gold", "xau"]   # غير تحليلات الذهب
