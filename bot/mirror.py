@@ -12,6 +12,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from urllib.parse import urlparse
 
@@ -31,6 +32,18 @@ class MirrorPost:
     photos: List[str] = field(default_factory=list)
     videos: List[str] = field(default_factory=list)
     audios: List[str] = field(default_factory=list)   # voice messages / audio files
+    published_at: Optional[datetime] = None
+
+
+def wanted(p: MirrorPost, only) -> bool:
+    """`only` in config.yaml: nothing = every post, "audio", or a list such as [audio, photo]."""
+    kinds = [only] if isinstance(only, str) else list(only or [])
+    return not kinds or ("audio" in kinds and bool(p.audios)) or ("photo" in kinds and bool(p.photos))
+
+
+def too_old(p: MirrorPost, max_age_hours) -> bool:
+    return bool(max_age_hours and p.published_at
+                and datetime.now(timezone.utc) - p.published_at > timedelta(hours=float(max_age_hours)))
 
 
 def _allowed(url: str, keep_domains: List[str]) -> bool:
@@ -79,11 +92,13 @@ def parse_page(name: str, page: str, keep_domains: List[str]) -> List[MirrorPost
         photos = re.findall(r"tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'\)", block)
         videos = re.findall(r'<video[^>]+src="([^"]+)"', block)
         audios = re.findall(r'<audio[^>]+src="([^"]+)"', block)
+        when = re.search(r'<time[^>]*datetime="([^"]+)"', block)
         text = clean_html(t.group(1), keep_domains) if t else ""
         if text or photos or videos or audios:
             posts.append(MirrorPost(int(m.group(1)), text, [htmllib.unescape(p) for p in photos],
                                     [htmllib.unescape(v) for v in videos],
-                                    [htmllib.unescape(a) for a in audios]))
+                                    [htmllib.unescape(a) for a in audios],
+                                    datetime.fromisoformat(when.group(1)) if when else None))
     return posts
 
 
@@ -257,35 +272,37 @@ async def run_mirror(cfg: dict, bot_token: str, storage, silent: bool = True, ba
             storage.set(key, str(posts[-1].msg_id))
             log.info("Mirror %s initialised at post %s (old posts not copied)", source, posts[-1].msg_id)
         return 0
-    if cfg.get("only") == "audio":
+    if cfg.get("only") or cfg.get("max_age_hours"):
         newest = posts[-1].msg_id if posts else None
-        posts = [p for p in posts if p.audios]
+        posts = [p for p in posts if wanted(p, cfg.get("only"))
+                 and (backfill or not too_old(p, cfg.get("max_age_hours")))]
         if not posts and newest:
             storage.set(key, str(newest))  # nothing to copy, move on
     if limit:
         posts = posts[:limit]
     # No duplicates: skip posts already in the target channel (from this source, the other source,
     # or the other bot in hybrid Mac + GitHub mode). Compared on the whole text, not only the start.
-    recent: List[str] = []
+    # The source posts a photo then a voice message with the same text: each is compared with its own kind only.
+    recent: List[MirrorPost] = []
     target_public = str(cfg.get("target") or "").lstrip("@")
     if posts and not target_public.lstrip("-").isdigit():
         try:
             async with httpx.AsyncClient(timeout=30) as client:
                 page = (await client.get(f"https://t.me/s/{target_public}", headers=HEADERS,
                                          follow_redirects=True)).text
-            recent = [tp.html_text for tp in parse_page(target_public, page, keep) if tp.html_text]
+            recent = [tp for tp in parse_page(target_public, page, keep) if tp.html_text]
         except httpx.HTTPError as exc:
             log.info("Could not read target channel for duplicates: %s", exc)
     pub = MirrorPublisher(bot_token, cfg["target"], mirror_footer(cfg))
     done = 0
     try:
         for p in posts:
-            if p.html_text and is_duplicate(p.html_text, recent):
+            if p.html_text and is_duplicate(p.html_text, [o.html_text for o in recent if bool(o.audios) == bool(p.audios)]):
                 log.info("Mirror: post %s/%s is a duplicate, skipped", source, p.msg_id)
                 storage.set(key, str(p.msg_id))
                 continue
             await pub.post(p, silent)
-            recent.append(p.html_text)
+            recent.append(p)
             storage.set(key, str(p.msg_id))
             done += 1
             await asyncio.sleep(delay)

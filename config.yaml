@@ -140,7 +140,8 @@ mirrors:
 
   - source: "@Hashnet11"            # HashNet مشروع العمر
     target: "@cryptoomentor"
-    only: audio                     # غير المنشورات اللي فيها أوديو / رسالة صوتية
+    only: [audio, photo]            # الرسائل الصوتية والصور (الفيديو والنص بوحدو لا)
+    max_age_hours: 48               # منشور قديم كثر من هادشي ما كيتنقلش
     keep_link_domains: ["zoom.us"]
     footer: "👈 سجّل الآن من هنا"
     link: "https://app.hashnet.ai/Onemillion"

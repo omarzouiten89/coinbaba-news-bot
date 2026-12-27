@@ -437,6 +437,41 @@ class PollTests(unittest.TestCase):
         self.assertEqual(sent, [(QUESTIONS[14][0], None)])
 
 
+class MirrorKindTests(unittest.TestCase):
+    def test_photo_and_voice_with_the_same_text_are_both_copied(self):
+        from unittest import mock
+        import bot.heartbeat as hb
+        import bot.mirror as mirror
+        text = "كانت هناك محادثة مع المستثمرين وقادة العرب ومع مؤسس المشروع عن الإطلاق القادم في دبي"
+        now = datetime.now(timezone.utc)
+        P = mirror.MirrorPost
+        posts = [P(1, "صورة قديمة", photos=["x"], published_at=now - timedelta(days=5)),
+                 P(2, text, photos=["x"], published_at=now), P(3, text, audios=["x"], published_at=now),
+                 P(4, "نص فقط", published_at=now), P(5, "فيديو", videos=["x"], published_at=now),
+                 P(6, text, photos=["x"], published_at=now)]
+        sent = []
+
+        class Pub:
+            def __init__(self, *_):
+                pass
+
+            async def post(self, p, silent):
+                sent.append(p.msg_id)
+
+            async def close(self):
+                pass
+
+        async def fake_fetch(*_, **__):
+            return posts
+        st = Storage(":memory:")
+        st.set("mirror:Src:last_id", "0")
+        cfg = {"source": "@Src", "target": "-100", "only": ["audio", "photo"], "max_age_hours": 48}
+        with mock.patch.object(hb, "may_publish", lambda: True), mock.patch.object(mirror, "fetch_all", fake_fetch), \
+                mock.patch.object(mirror, "MirrorPublisher", Pub):
+            asyncio.run(mirror.run_mirror(cfg, "t", st, delay=0))
+        self.assertEqual(sent, [2, 3])  # not: too old, text only, video only, repeated photo post
+
+
 class PipelineTests(unittest.TestCase):
     def run_async(self, coro):
         return asyncio.run(coro)
