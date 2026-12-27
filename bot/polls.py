@@ -1,11 +1,10 @@
-"""One poll a day to make followers participate: a quiz (bank in quiz.py) one day, an opinion poll the
-next (Bitcoin, gold, market direction or the most important recent economic event)."""
+"""One poll a day, of a different kind each day: a question about the followers, a quiz, or the news."""
 from __future__ import annotations
 
 import asyncio
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
@@ -15,28 +14,27 @@ except ImportError:  # pragma: no cover
     from backports.zoneinfo import ZoneInfo  # type: ignore
 
 from .lessons import due_slot
-from .quiz import quiz_for_day
+from .community import question as community_question
+from .quiz import question as quiz_question
 from .rss_source import HEADERS
 
 log = logging.getLogger(__name__)
 
-# The theme changes every day in this order.
-THEMES = [
-    ("bitcoin", "Followers' expectation for Bitcoin's direction this week: up, down or sideways"),
-    ("gold", "Followers' expectation for the price of gold in the coming days"),
-    ("event", "The most important economic event in the recent channel headlines: what do followers think "
-              "its impact on the markets will be"),
-    ("market", "Vote on the general market direction this week (US stocks, dollar or crypto): bullish, "
-               "bearish or uncertain"),
-]
+EVENT_TOPIC = ("The most important economic event in the recent channel headlines: what do followers think "
+               "its impact will be")
+
+# Four different kinds in a row, always from the date, so the Mac and GitHub agree on the poll of the day.
+ROTATION = ["community", "quiz", "community", "event"]
+START = date(2026, 12, 27)
 
 
-def theme_for_day(day, slot: int = 0, slots_per_day: int = 1) -> tuple:
-    return THEMES[(day.toordinal() * slots_per_day + slot) % len(THEMES)]
-
-
-def is_quiz_day(day) -> bool:
-    return day.toordinal() % 2 == 0
+def plan_for_day(day) -> tuple:
+    """(kind, index): community = question about the followers (community.py), quiz = one right answer
+    (quiz.py), event = the AI asks about the news of the moment."""
+    n = (day - START).days
+    kind = ROTATION[n % 4]
+    index = (n // 4) * 2 + (1 if n % 4 == 2 else 0) if kind == "community" else n // 4
+    return kind, index
 
 
 async def poll_already_in_channel(public_name: str, since_utc: datetime) -> bool:
@@ -76,29 +74,28 @@ async def post_due_poll(settings, storage, rewriter, publisher, pipeline=None) -
     if await poll_already_in_channel(settings.target_channel_public.lstrip("@"), slot_start - timedelta(minutes=1)):
         storage.set(key, "posted-by-other")
         return False
-    if cfg.get("quiz") and slot == 0 and is_quiz_day(now.date()):
-        quiz = quiz_for_day(now.date())
-        await publisher.send_poll(quiz.question, quiz.options, quiz.correct_index, quiz.explanation)
-        storage.set(key, "1")
-        log.info("Quiz posted: %s", quiz.question)
-        return True
-    if cfg.get("quiz") and len(times) == 1:  # opinion polls run every second day: still use every theme
-        kind, topic = THEMES[(now.date().toordinal() // 2) % len(THEMES)]
-    else:
-        kind, topic = theme_for_day(now.date(), slot, len(times))
-    if kind == "event" and pipeline is not None:
-        headlines = [h for h in await pipeline.published_headlines() if not h.startswith("📚")][:15]
+    kind, index = plan_for_day(now.date())
+    poll = None
+    if kind == "quiz":
+        poll = quiz_question(index)
+    elif kind == "event" and pipeline is not None:
+        headlines = [h for h in await pipeline.published_headlines()
+                     if not h.startswith(("📚", "☀️", "💼"))][:15]
         if headlines:
-            topic += "\nRecent channel headlines:\n" + "\n".join(f"- {h}" for h in headlines)
-        else:
-            kind, topic = THEMES[0]
-    last = storage.get(f"lastpoll:{kind}")
-    if last:
-        topic += f"\nLast time you asked: \"{last}\". Ask it from a clearly different angle, with different wording."
-    poll = await rewriter.write_poll("opinion", topic)
-    await publisher.send_poll(poll.question, poll.options)
+            topic = EVENT_TOPIC + "\nRecent channel headlines:\n" + "\n".join(f"- {h}" for h in headlines)
+            last = storage.get("lastpoll:event")
+            if last:
+                topic += f"\nLast time you asked: \"{last}\". Use a different subject and a different wording."
+            try:
+                poll = await rewriter.write_poll("opinion", topic)
+                poll.correct_index = None
+                storage.set("lastpoll:event", poll.question)
+            except Exception as exc:
+                log.warning("News poll failed (%s): using the question bank", exc)
+    if poll is None:
+        poll = community_question(index if kind == "community" else index + 14)  # +14: far from this week's ones
+    await publisher.send_poll(poll.question, poll.options, poll.correct_index, poll.explanation)
     storage.set(key, "1")
-    storage.set(f"lastpoll:{kind}", poll.question)
     log.info("Poll posted (%s): %s", kind, poll.question)
     return True
 

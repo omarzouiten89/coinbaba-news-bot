@@ -97,16 +97,14 @@ class GrowthTests(unittest.TestCase):
         self.assertEqual(asyncio.run(scenario()), (2, 3, 4))
 
     def test_quiz_bank(self):
-        from datetime import date
-        from bot.quiz import QUIZZES, quiz_for_day
+        from bot.quiz import QUIZZES, question as quiz_question
         for question, right, wrong, why in QUIZZES:
             self.assertEqual(len({right, *wrong}), 4)
             self.assertLessEqual(len(why), 200)
-        day = date(2026, 12, 28)
-        quiz = quiz_for_day(day)
+        quiz = quiz_question(3)
         entry = next(q for q in QUIZZES if quiz.question.endswith(q[0]))
         self.assertEqual(quiz.options[quiz.correct_index], entry[1])
-        self.assertEqual(quiz_for_day(day), quiz)
+        self.assertEqual(quiz_question(3), quiz)
 
     def test_share(self):
         import json
@@ -117,13 +115,13 @@ class GrowthTests(unittest.TestCase):
 
         async def call(method, data, files=None):
             calls.append((method, data))
-            return [{"message_id": 7}] if method == "sendMediaGroup" else {"message_id": 7}
+            return {"message_id": 7}
 
         async def scenario():
             pub._call = call
             await pub.send_post("🚨 خبر & عنوان\nنص", None, share=True)
             await pub.send_post("خبر عادي", None)
-            await pub.send_album("ملخص", [b"1", b"2"], share_text="ملخص يومي")
+            await pub.send_post("☀️ <b>ملخص</b>\nنص", b"1", is_html=True, share=True)
             await pub.close()
         import bot.publisher as mod
         old, mod.react = mod.react, no_react
@@ -132,12 +130,11 @@ class GrowthTests(unittest.TestCase):
         finally:
             mod.react = old
         edits = [d for m, d in calls if m == "editMessageReplyMarkup"]
-        self.assertEqual(len(edits), 1)
+        self.assertEqual(len(edits), 2)
         url = json.loads(edits[0]["reply_markup"])["inline_keyboard"][0][0]["url"]
         self.assertIn("t.me%2Ffinancemante%2F7", url)
         self.assertIn("%26", url)
-        album = next(d for m, d in calls if m == "sendMediaGroup")
-        self.assertIn("شارك القناة", json.loads(album["media"])[0]["caption"])
+        self.assertNotIn("%3Cb%3E", edits[1]["reply_markup"])  # no HTML tags in the shared text
 
 
 async def no_react(*_):
@@ -398,13 +395,46 @@ class PollTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_poll('{"question": "x", "options": ["only one"]}')
 
-    def test_theme_changes_daily(self):
-        from datetime import date
-        from bot.polls import theme_for_day
-        kinds = {theme_for_day(date(2026, 11, d))[0] for d in range(1, 5)}
-        self.assertEqual(kinds, {"bitcoin", "gold", "event", "market"})
-        day = date(2026, 11, 25)
-        self.assertNotEqual(theme_for_day(day, 0, 2), theme_for_day(day, 1, 2))  # 2 polls, 2 themes
+    def test_kinds_rotate_without_repeats(self):
+        from bot.community import QUESTIONS
+        from bot.polls import START, plan_for_day
+        days = [plan_for_day(START + timedelta(days=n)) for n in range(56)]
+        self.assertEqual([k for k, _ in days[:4]], ["community", "quiz", "community", "event"])
+        self.assertEqual(len(set(days)), 56)
+        self.assertEqual(sorted(i for k, i in days if k == "community"), list(range(28)))
+        for text, options in QUESTIONS:
+            self.assertTrue(len(text) <= 300 and 2 <= len(options) <= 10 and max(map(len, options)) <= 100)
+
+    def test_news_poll_falls_back_to_the_bank(self):
+        import bot.heartbeat as hb
+        import bot.polls as polls
+        from unittest import mock
+        from bot.community import QUESTIONS
+
+        class Broken:
+            async def write_poll(self, *_):
+                raise RuntimeError("Gemini busy")
+
+        class Pipe:
+            async def published_headlines(self):
+                return ["🚨 خبر"]
+
+        sent = []
+
+        class Pub:
+            async def send_poll(self, question, options, correct=None, why=""):
+                sent.append((question, correct))
+
+        async def not_there(*_):
+            return False
+        st = Storage(":memory:")
+        s = make_settings(polls={"enabled": True, "times": ["00:00"]})
+        with mock.patch.object(hb, "may_publish", lambda: True), \
+                mock.patch.object(polls, "due_slot", lambda *_: 0), \
+                mock.patch.object(polls, "plan_for_day", lambda _: ("event", 0)), \
+                mock.patch.object(polls, "poll_already_in_channel", not_there):
+            self.assertTrue(asyncio.run(polls.post_due_poll(s, st, Broken(), Pub(), Pipe())))
+        self.assertEqual(sent, [(QUESTIONS[14][0], None)])
 
 
 class PipelineTests(unittest.TestCase):

@@ -89,9 +89,12 @@ QUIZZES = [
 ]
 
 
-def quiz_for_day(day) -> Poll:
-    """Quizzes run every second day: each one takes the next question. Same day = same quiz on Mac and GitHub."""
-    question, right, wrong, why = QUIZZES[(day.toordinal() // 2) % len(QUIZZES)]
+OPENINGS = ["🧠 اختبر معلوماتك: ", "⚡ سؤال سريع: ", "🎓 هل تعرف الجواب؟ ", "🤔 فكّر قبل أن تجيب: ", "🏅 تحدي اليوم: "]
+
+
+def question(index: int) -> Poll:
+    """Same index = same quiz, in the same order, on the Mac and on GitHub."""
+    text, right, wrong, why = QUIZZES[index % len(QUIZZES)]
     options = [right, *wrong]
-    random.Random(day.toordinal()).shuffle(options)
-    return Poll("🧠 اختبر معلوماتك: " + question, options, options.index(right), why)
+    random.Random(index).shuffle(options)
+    return Poll(OPENINGS[index % len(OPENINGS)] + text, options, options.index(right), why)

@@ -109,8 +109,9 @@ Goal: make followers PARTICIPATE (vote and discuss), not just read. Modern Stand
 1 or 2 emojis max.
 
 Write ONE opinion question about the given theme, asking the FOLLOWERS what they expect or think
-(e.g. "كيف تتوقع أن يغلق البيتكوين هذا الأسبوع؟"), with 3 or 4 short, clear options
-(e.g. 📈 صعود / 📉 هبوط / ↔️ استقرار). The channel itself gives no advice and no prediction.
+with 3 or 4 short, clear options that are specific to the subject.
+Sound like a person talking to friends, not like a form. Do NOT start with "كيف تتوقع" and do NOT use the
+generic options صعود / هبوط / استقرار. The channel itself gives no advice and no prediction.
 If recent channel headlines are provided, base the question on the most important economic event among them
 and mention it briefly in the question. Do not invent events. There is no correct answer: correct_index is null.
 
