@@ -129,14 +129,15 @@ daily_polls:
 
 # ===== نقل منشورات قناة إلى قناة (HashNet) =====
 mirrors:
-  - source: "@HashnetArab"          # القناة اللي كناخذو منها
-    target: "@cryptoomentor"        # القناة ديالك (HashNet Arab)
-    keep_link_domains: ["zoom.us"]  # الروابط اللي كتبقى. أي رابط آخر كيتحيد
-    footer: "👈 سجّل الآن من هنا:"
-    link: "https://app.hashnet.ai/Onemillion"   # رابط التسجيل ديالك
-    start_after_id: 259             # نبداو من المنشور 260 (بداية منتج التأجير Lease)
-    inquiry_label: "💬 للاستفسار تواصل مع المساعد"
-    inquiry_link: "https://t.me/CoinBabaOfficialBot?start=hashnet"   # البوت اللي كيجاوب الناس
+  # موقفة من 27 دجنبر 2026 بطلب من صاحب القناة: كناخذو غير من القناة ديال الرسائل الصوتية (@Hashnet11)
+  # - source: "@HashnetArab"          # القناة اللي كناخذو منها
+  #   target: "@cryptoomentor"        # القناة ديالك (HashNet Arab)
+  #   keep_link_domains: ["zoom.us"]  # الروابط اللي كتبقى. أي رابط آخر كيتحيد
+  #   footer: "👈 سجّل الآن من هنا:"
+  #   link: "https://app.hashnet.ai/Onemillion"   # رابط التسجيل ديالك
+  #   start_after_id: 259             # نبداو من المنشور 260 (بداية منتج التأجير Lease)
+  #   inquiry_label: "💬 للاستفسار تواصل مع المساعد"
+  #   inquiry_link: "https://t.me/CoinBabaOfficialBot?start=hashnet"   # البوت اللي كيجاوب الناس
 
   - source: "@Hashnet11"            # HashNet مشروع العمر
     target: "@cryptoomentor"
