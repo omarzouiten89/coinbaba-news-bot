@@ -25,6 +25,8 @@ class Settings:
     telegram_channels: list = field(default_factory=list)  # "@name" or {name, kind, daily_max, ...}
     rss_feeds: List[dict] = field(default_factory=list)
     daily_limit: int = 60
+    breaking_daily_max: int = 0  # extra breaking news allowed above daily_limit
+    analysis_daily_max: Optional[int] = None  # all analysis sources together
     timezone: str = "Africa/Casablanca"
     rss_interval_seconds: int = 180
     channel_check_seconds: int = 60
@@ -97,6 +99,8 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
         telegram_channels=[c for c in (cfg.get("telegram_channels") or []) if c],
         rss_feeds=list(cfg.get("rss_feeds") or []),
         daily_limit=int(cfg.get("daily_limit", 60)),
+        breaking_daily_max=int(cfg.get("breaking_daily_max") or 0),
+        analysis_daily_max=None if cfg.get("analysis_daily_max") is None else int(cfg["analysis_daily_max"]),
         timezone=str(cfg.get("timezone", "Africa/Casablanca")),
         rss_interval_seconds=int(cfg.get("rss_interval_seconds", 180)),
         channel_check_seconds=int(cfg.get("channel_check_seconds", 60)),

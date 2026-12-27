@@ -41,6 +41,7 @@ MARKETS = [  # (emoji, Arabic name, yahoo symbol, decimals, dollar sign)
 
 LTR = "⁦{}⁩"   # keeps "$58,543" and "-2.9%" in the right order inside Arabic lines
 SEP = "━━━━━━━━━━━━━━"
+SHARE_ROOM = 40   # characters kept free in the caption for the share link
 NUM_EMOJI = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
 FLAGS = {"USD": "🇺🇸", "EUR": "🇪🇺", "CNY": "🇨🇳"}
 
@@ -146,7 +147,7 @@ async def build_brief(settings, rewriter, pipeline) -> str:
             events = None
 
     headlines = [h for h in await pipeline.published_headlines()
-                 if not h.startswith(("📚", "📊", "☀️"))][:3]
+                 if not h.startswith(("📚", "📊", "☀️", "💼", "🎬", "🎓")) and "خدمات Finance Man" not in h][:3]
     if headlines:
         parts += ["📰 <b>أبرز الأخبار</b>", ""]
         parts += [f"{NUM_EMOJI[i]} {html.escape(_clean_headline(h))}" for i, h in enumerate(headlines)]
@@ -213,7 +214,7 @@ async def post_due_brief(settings, storage, rewriter, publisher, pipeline) -> bo
         storage.set(key, "posted-by-other")
         return False
     text = await build_brief(settings, rewriter, pipeline)
-    while visible_length(text) > 1024 and SEP in text:  # too long for a photo caption: drop the agenda
+    while visible_length(text) > 1024 - SHARE_ROOM and SEP in text:  # too long for a photo caption: drop the agenda
         text = text.rsplit(SEP, 2)[0] + SEP + "\n" + text.rsplit("\n", 1)[-1]
     look = day_look(now)
     card = await asyncio.to_thread(render_card, look["title"], "صباح الخير",
@@ -227,7 +228,8 @@ async def post_due_brief(settings, storage, rewriter, publisher, pipeline) -> bo
             images.append(chart)
     except Exception as exc:
         log.warning("Market chart failed, morning post with the photo only: %s", exc)
-    await publisher.send_album(text, images, fb_kind="morning")
+    await publisher.send_album(text, images, fb_kind="morning",
+                               share_text="ملخص يومي للبيتكوين والذهب والأسهم بالعربية ☀️")
     storage.set(key, "1")
     plain = html.unescape(re.sub(r"<[^>]+>", "", text))
     storage.add_post(f"{now:%Y-%m-%d}", "morning", key, "lesson", plain.splitlines()[0], plain, None)

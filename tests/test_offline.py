@@ -53,6 +53,97 @@ async def no_alert(_):
     pass
 
 
+class GrowthTests(unittest.TestCase):
+    """5-6 posts a day, no repeated story, share buttons, quizzes, clean morning headlines."""
+
+    def test_same_story(self):
+        from bot.textutils import same_story
+        a = "📈 بيتكوين تقترب من 50 ألف دولار بدعم من تراجع التوترات السياسية"
+        self.assertTrue(same_story(a, "📈 بيتكوين تقترب من مستوى 50 ألف دولار بدعم هبوط النفط وانتعاش التكنولوجيا"))
+        self.assertFalse(same_story("🚨 تراجع البيتكوين دون مستوى 45,000 دولار مع أسهم التكنولوجيا",
+                                    "🚀 البيتكوين يستعيد مستويات 45,000 دولار مدعوماً بانتعاش أسهم التكنولوجيا"))
+        self.assertFalse(same_story("🚨 تراجع البيتكوين إلى ما دون 49,000 دولار ترقباً لبيانات التضخم",
+                                    "🚨 تراجع البيتكوين دون 48,000 دولار ترقباً لبيانات التضخم"))
+        self.assertFalse(same_story("🚨 اختراق منصة Coinbase وسرقة 80 مليون دولار", a))
+
+    def test_limits(self):
+        from bot.models import SourceRules
+
+        class Rw(FakeRewriter):
+            async def process(self, text, *args, **k):
+                self.calls += 1
+                big = "Fed" in text
+                return Decision(publish=True, breaking=big, importance=9 if big else 7,
+                                post=f"📰 {text}\nنص الخبر هنا بما يكفي من الطول")
+
+        async def scenario():
+            storage, pub = Storage(":memory:"), FakePublisher()
+            p = Pipeline(make_settings(daily_limit=0, breaking_daily_max=2, analysis_daily_max=1),
+                         storage, Rw(), pub, no_alert)
+            texts = ["Bitcoin moves sideways in a calm session", "Fed cuts rates sharply today in surprise",
+                     "Fed governor resigns after scandal tonight", "Fed announces emergency liquidity program"]
+            for n, text in enumerate(texts):
+                await p.handle(make_item(f"n:{n}", text))
+            news = len(pub.sent)
+            await p.handle(make_item("slot", "Nvidia unveils another graphics processor lineup"), featured=True)
+            slot = len(pub.sent)
+            for n, text in enumerate(["Gold chart shows strong support zone", "Miners balance keeps falling this quarter"]):
+                item = make_item(f"a:{n}", text)
+                item.source, item.rules = f"src{n}", SourceRules(kind="analysis")
+                await p.handle(item)
+            await p.close()
+            return news, slot, len(pub.sent)
+        # normal news waits for the slots, 2 breaking at most, the slot always passes, 1 analysis in total
+        self.assertEqual(asyncio.run(scenario()), (2, 3, 4))
+
+    def test_quiz_bank(self):
+        from datetime import date
+        from bot.quiz import QUIZZES, quiz_for_day
+        for question, right, wrong, why in QUIZZES:
+            self.assertEqual(len({right, *wrong}), 4)
+            self.assertLessEqual(len(why), 200)
+        day = date(2026, 12, 28)
+        quiz = quiz_for_day(day)
+        entry = next(q for q in QUIZZES if quiz.question.endswith(q[0]))
+        self.assertEqual(quiz.options[quiz.correct_index], entry[1])
+        self.assertEqual(quiz_for_day(day), quiz)
+
+    def test_share(self):
+        import json
+        from bot.publisher import Publisher
+        pub = Publisher("t", "-1001")
+        pub.public_handle = "financemante"
+        calls = []
+
+        async def call(method, data, files=None):
+            calls.append((method, data))
+            return [{"message_id": 7}] if method == "sendMediaGroup" else {"message_id": 7}
+
+        async def scenario():
+            pub._call = call
+            await pub.send_post("🚨 خبر & عنوان\nنص", None, share=True)
+            await pub.send_post("خبر عادي", None)
+            await pub.send_album("ملخص", [b"1", b"2"], share_text="ملخص يومي")
+            await pub.close()
+        import bot.publisher as mod
+        old, mod.react = mod.react, no_react
+        try:
+            asyncio.run(scenario())
+        finally:
+            mod.react = old
+        edits = [d for m, d in calls if m == "editMessageReplyMarkup"]
+        self.assertEqual(len(edits), 1)
+        url = json.loads(edits[0]["reply_markup"])["inline_keyboard"][0][0]["url"]
+        self.assertIn("t.me%2Ffinancemante%2F7", url)
+        self.assertIn("%26", url)
+        album = next(d for m, d in calls if m == "sendMediaGroup")
+        self.assertIn("شارك القناة", json.loads(album["media"])[0]["caption"])
+
+
+async def no_react(*_):
+    pass
+
+
 class FacebookTests(unittest.TestCase):
     def page(self, **cfg):
         from bot.facebook import FacebookPage

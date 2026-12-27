@@ -1,5 +1,5 @@
-"""Daily opinion poll to make followers participate: Bitcoin direction, gold, market direction,
-or the most important recent economic event (taken from the channel's own latest news)."""
+"""One poll a day to make followers participate: a quiz (bank in quiz.py) one day, an opinion poll the
+next (Bitcoin, gold, market direction or the most important recent economic event)."""
 from __future__ import annotations
 
 import asyncio
@@ -15,6 +15,7 @@ except ImportError:  # pragma: no cover
     from backports.zoneinfo import ZoneInfo  # type: ignore
 
 from .lessons import due_slot
+from .quiz import quiz_for_day
 from .rss_source import HEADERS
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,10 @@ THEMES = [
 
 def theme_for_day(day, slot: int = 0, slots_per_day: int = 1) -> tuple:
     return THEMES[(day.toordinal() * slots_per_day + slot) % len(THEMES)]
+
+
+def is_quiz_day(day) -> bool:
+    return day.toordinal() % 2 == 0
 
 
 async def poll_already_in_channel(public_name: str, since_utc: datetime) -> bool:
@@ -71,16 +76,29 @@ async def post_due_poll(settings, storage, rewriter, publisher, pipeline=None) -
     if await poll_already_in_channel(settings.target_channel_public.lstrip("@"), slot_start - timedelta(minutes=1)):
         storage.set(key, "posted-by-other")
         return False
-    kind, topic = theme_for_day(now.date(), slot, len(times))
+    if cfg.get("quiz") and slot == 0 and is_quiz_day(now.date()):
+        quiz = quiz_for_day(now.date())
+        await publisher.send_poll(quiz.question, quiz.options, quiz.correct_index, quiz.explanation)
+        storage.set(key, "1")
+        log.info("Quiz posted: %s", quiz.question)
+        return True
+    if cfg.get("quiz") and len(times) == 1:  # opinion polls run every second day: still use every theme
+        kind, topic = THEMES[(now.date().toordinal() // 2) % len(THEMES)]
+    else:
+        kind, topic = theme_for_day(now.date(), slot, len(times))
     if kind == "event" and pipeline is not None:
         headlines = [h for h in await pipeline.published_headlines() if not h.startswith("📚")][:15]
         if headlines:
             topic += "\nRecent channel headlines:\n" + "\n".join(f"- {h}" for h in headlines)
         else:
             kind, topic = THEMES[0]
+    last = storage.get(f"lastpoll:{kind}")
+    if last:
+        topic += f"\nLast time you asked: \"{last}\". Ask it from a clearly different angle, with different wording."
     poll = await rewriter.write_poll("opinion", topic)
     await publisher.send_poll(poll.question, poll.options)
     storage.set(key, "1")
+    storage.set(f"lastpoll:{kind}", poll.question)
     log.info("Poll posted (%s): %s", kind, poll.question)
     return True
 

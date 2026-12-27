@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from urllib.parse import quote
 from typing import Dict, List, Optional, Union
 
 import httpx
@@ -24,6 +25,11 @@ CAPTION_LIMIT = 1024
 MESSAGE_LIMIT = 4096
 
 
+def share_url(link: str, text: str) -> str:
+    """Opens Telegram's own "send to a friend" screen with `link` and `text` ready."""
+    return f"https://t.me/share/url?url={quote(link, safe='')}&text={quote(text, safe='')}"
+
+
 class PublishError(Exception):
     pass
 
@@ -38,6 +44,7 @@ class Publisher:
         self.channel = channel
         self.dry_run = dry_run
         self._client = httpx.AsyncClient(timeout=120)
+        self.public_handle = ""  # e.g. "financemante": needed for the share buttons
         self.facebook = None  # optional FacebookPage: posts with `fb_kind` are copied there too
 
     async def _call(self, method: str, data: dict, files: Optional[dict] = None) -> dict:
@@ -66,7 +73,7 @@ class Publisher:
 
     async def send_post(self, text: str, image: Optional[bytes], silent: bool = False,
                         is_html: bool = False, fb_kind: Optional[str] = None,
-                        importance: Optional[int] = None) -> Optional[int]:
+                        importance: Optional[int] = None, share: bool = False) -> Optional[int]:
         """Sends the post; returns the Telegram message id (None in dry-run).
         silent=True: followers get it without a notification sound.
         is_html=True: `text` is already Telegram HTML (bold, separators...) and is sent as is.
@@ -79,9 +86,25 @@ class Publisher:
             if self.facebook and fb_kind and may_publish():
                 await self.facebook.maybe_post(text, image, fb_kind, importance, is_html)
             raise
+        if share:
+            await self.add_share_button(message_id, text.splitlines()[0])
         if self.facebook and fb_kind and may_publish():
             await self.facebook.maybe_post(text, image, fb_kind, importance, is_html)
         return message_id
+
+    async def add_share_button(self, message_id: Optional[int], title: str) -> None:
+        """"Share with a friend" under a post: it shares the link of that post. Never fails the post."""
+        if not message_id or not self.public_handle or self.dry_run:
+            return
+        import json
+        url = share_url(f"https://t.me/{self.public_handle}/{message_id}", title[:150])
+        try:
+            await self._call("editMessageReplyMarkup", data={
+                "chat_id": str(self.channel), "message_id": str(message_id),
+                "reply_markup": json.dumps({"inline_keyboard": [[{"text": "📤 شارك مع صديق", "url": url}]]},
+                                           ensure_ascii=False)})
+        except PublishError as exc:
+            log.warning("Share button not added: %s", exc)
 
     async def _send_telegram_post(self, text: str, image: Optional[bytes], silent: bool,
                                   is_html: bool) -> Optional[int]:
@@ -118,16 +141,23 @@ class Publisher:
         await react(self._client, self.base, self.channel, result.get("message_id"))
         return result.get("message_id")
 
-    async def send_album(self, html_text: str, images: List[bytes], fb_kind: Optional[str] = None) -> Optional[int]:
-        """Several photos in one post (the caption sits under the first one). One image: a normal post."""
+    async def send_album(self, html_text: str, images: List[bytes], fb_kind: Optional[str] = None,
+                         share_text: str = "") -> Optional[int]:
+        """Several photos in one post (the caption sits under the first one). One image: a normal post.
+        share_text: adds a "share the channel" link to the caption, on Telegram only (albums can't have buttons)."""
+        caption = html_text
+        if share_text and self.public_handle:
+            link = share_url(f"https://t.me/{self.public_handle}", share_text).replace("&", "&amp;")
+            caption += f'\n\n📤 <a href="{link}">شارك القناة مع صديق</a>'
         if len(images) < 2:
-            return await self.send_post(html_text, images[0] if images else None, is_html=True, fb_kind=fb_kind)
+            return await self.send_post(html_text, images[0] if images else None, is_html=True, fb_kind=fb_kind,
+                                        share=bool(share_text))
         if self.dry_run:
-            print(f"\n[DRY RUN album of {len(images)} photos]\n{html_text}")
+            print(f"\n[DRY RUN album of {len(images)} photos]\n{caption}")
             return None
         import json
         media = [{"type": "photo", "media": f"attach://p{i}"} for i in range(len(images))]
-        media[0].update(caption=html_text, parse_mode="HTML")
+        media[0].update(caption=caption, parse_mode="HTML")
         result = await self._call("sendMediaGroup", data={"chat_id": str(self.channel), "media": json.dumps(media)},
                                   files={f"p{i}": (f"p{i}.jpg", img) for i, img in enumerate(images)})
         first = result[0] if isinstance(result, list) and result else result

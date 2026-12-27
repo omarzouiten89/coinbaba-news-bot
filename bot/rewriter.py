@@ -40,7 +40,10 @@ STEP 1 - decide if it should be published. Set "publish" to false when the post 
 - a greeting, poll, meme, emoji-only or too vague to be understood on its own;
 - a rumour that the post itself says is unconfirmed;
 - the SAME event as one of the "already published" headlines (even if worded differently or in another
-  language). In that case also set "duplicate" to true.
+  language). In that case also set "duplicate" to true. A price story counts as the SAME event when the
+  asset, the direction and the price level are the same as in a published headline (e.g. "Bitcoin nears
+  50,000" twice), even if the reason given is different. It is new only if a new level was really broken
+  or something new happened.
 
 STEP 2 - if publishing, write the post in Modern Standard Arabic (فصحى), professional financial-news style:
 - Do NOT translate word for word: restructure the sentences and use your own wording.
@@ -150,7 +153,7 @@ class Decision:
 def build_user_prompt(text: str, has_image: bool, recent_headlines: List[str]) -> str:
     recent = "\n".join(f"- {h}" for h in recent_headlines) or "(none yet)"
     return (
-        f"Already published in the last 24 hours:\n{recent}\n\n"
+        f"Already published in the last 3 days:\n{recent}\n\n"
         f"The post will be published {'with an image' if has_image else 'as text only'}.\n\n"
         f"Source post:\n<<<\n{text.strip()[:6000]}\n>>>"
     )

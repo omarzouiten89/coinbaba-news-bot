@@ -80,6 +80,15 @@ class Storage:
             "SELECT COUNT(*) FROM posts WHERE local_date=? AND COALESCE(category,'') NOT IN ('lesson','analysis','featured')",
             (local_date,)).fetchone()[0]
 
+    def count_category_on(self, local_date: str, category: str) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM posts WHERE local_date=? AND category=?",
+                               (local_date, category)).fetchone()[0]
+
+    def last_source(self, category: str) -> Optional[str]:
+        row = self.db.execute("SELECT source FROM posts WHERE category=? ORDER BY id DESC LIMIT 1",
+                              (category,)).fetchone()
+        return row[0] if row else None
+
     def was_published(self, source_key: str) -> bool:
         return self.db.execute("SELECT 1 FROM posts WHERE source_key=? LIMIT 1", (source_key,)).fetchone() is not None
 

@@ -20,7 +20,7 @@ from .publisher import CAPTION_LIMIT, MESSAGE_LIMIT
 from .rewriter import RewriterError
 from .rss_source import download_image, find_og_image
 from .storage import Storage
-from .textutils import fingerprint, fit, remove_links_and_mentions
+from .textutils import fingerprint, fit, remove_links_and_mentions, same_story
 
 log = logging.getLogger(__name__)
 
@@ -54,10 +54,10 @@ class Pipeline:
         self._retries: dict = {}
         self._channel_cache: tuple = (-1e9, [])
 
-    async def published_headlines(self) -> List[str]:
+    async def published_headlines(self, hours: int = 24) -> List[str]:
         """Headlines already in the channel: from our own memory AND from the channel's public page,
         so the Mac bot and the GitHub bot never repeat what the other one posted (hybrid mode)."""
-        own = self.storage.recent_headlines()
+        own = self.storage.recent_headlines(hours=hours)
         public = (self.settings.target_channel_public or "").strip().lstrip("@")
         if not public:
             return own
@@ -66,11 +66,19 @@ class Pipeline:
             try:
                 from .web_channel_source import fetch_channel
                 items = await fetch_channel(self._http, public)
-                self._channel_cache = (now, [i.text.splitlines()[0][:200] for i in items[-25:]])
+                self._channel_cache = (now, [(i.published_at, i.text.splitlines()[0][:200]) for i in items[-25:]])
             except Exception as exc:
                 log.info("Could not read own channel page: %s", exc)
-        merged = list(dict.fromkeys(self._channel_cache[1][::-1] + own))
-        return merged[:45]
+        merged = list(dict.fromkeys([h for _, h in self._channel_cache[1][::-1]] + own))
+        return merged[:60]
+
+    async def analyses_today(self) -> int:
+        """Analyses of today, from our own memory or the channel page (the other bot's), whichever is higher."""
+        await self.published_headlines()  # refreshes the channel cache
+        today = self.local_date()
+        public = sum(1 for when, h in self._channel_cache[1]
+                     if h.startswith("📊 تحليل") and when.astimezone(self.tz).strftime("%Y-%m-%d") == today)
+        return max(public, self.storage.count_category_on(today, "analysis"))
 
     def local_date(self) -> str:
         return datetime.now(self.tz).strftime("%Y-%m-%d")
@@ -166,12 +174,13 @@ class Pipeline:
         if quiet and not is_news:
             self.defer(item)  # analyses wait for the morning
             return None
-        if is_news and not featured and self.storage.count_news_on(today) >= self.settings.daily_limit:
-            log.info("Daily news limit reached, skipping %s", item.key)
-            if self.storage.get("limit_alert") != today:
-                self.storage.set("limit_alert", today)
-                await self.alert(f"وصلنا للحد اليومي ديال الأخبار ({self.settings.daily_limit}). كيرجع غدا.")
-            return None
+        breaking_only = False
+        if is_news and not featured:
+            news_today = self.storage.count_news_on(today)
+            if news_today >= self.settings.daily_limit + self.settings.breaking_daily_max:
+                log.info("Daily news limit reached, skipping %s", item.key)
+                return None
+            breaking_only = news_today >= self.settings.daily_limit
         if item.age_hours() > self.settings.max_item_age_hours:
             return None
         if rules.keywords and not any(k in item.text.lower() for k in rules.keywords):
@@ -180,6 +189,13 @@ class Pipeline:
         if not on_topic(item.text, self.settings.news_topics):  # news and analyses alike
             log.info("Skip (not gold / bitcoin / big stocks) %s", item.key)
             return None
+        if not is_news and self.settings.analysis_daily_max is not None:
+            if await self.analyses_today() >= self.settings.analysis_daily_max:
+                log.info("Skip (analysis of the day already posted) %s", item.key)
+                return None
+            if item.source == self.storage.last_source("analysis") and datetime.now(self.tz).hour < 16:
+                self.defer(item)  # not the same source two days in a row, unless nothing else came by 16:00
+                return None
         too_soon = is_news and not featured and self.news_too_soon()
         if not featured and rules.daily_max is not None and self.storage.count_posts_by_source(today, item.source) >= rules.daily_max:
             log.info("Skip (daily max %d reached for %s) %s", rules.daily_max, item.source, item.key)
@@ -195,7 +211,7 @@ class Pipeline:
         limit = CAPTION_LIMIT if has_image else MESSAGE_LIMIT
         target_chars = 950 if has_image else 1800
         decision = await self.rewriter.process(
-            item.text, has_image, await self.published_headlines(), target_chars, kind=rules.kind
+            item.text, has_image, await self.published_headlines(hours=72), target_chars, kind=rules.kind
         )
         if not decision.publish or decision.duplicate:
             log.info("Not published (%s): %s", decision.reason or "rejected", item.key)
@@ -205,6 +221,9 @@ class Pipeline:
             log.info("Not published (importance %d < %d): %s", decision.importance, min_importance, item.key)
             return None
         breaking = is_news and decision.breaking and decision.importance >= 9
+        if breaking_only and not breaking:
+            log.info("Not published (only breaking news outside the fixed slots): %s", item.key)
+            return None
         if too_soon and not breaking:
             log.info("Not published (less than %d min after the last news): %s",
                      self.settings.news_min_gap_minutes, item.key)
@@ -218,10 +237,17 @@ class Pipeline:
             log.info("Rewrite too short, skipping %s", item.key)
             return None
 
+        title = text.splitlines()[0]
+        if any(same_story(title, h) for h in await self.published_headlines(hours=72)
+               if not h.startswith(("☀️", "📚", "💼"))):
+            log.info("Not published (same story as a recent post): %s", title)
+            return None
+
         silent = self.settings.silent_news and not breaking and not featured
         message_id = await self.publisher.send_post(text, item.image, silent=silent,
                                                     fb_kind="news" if is_news else "analysis",
-                                                    importance=decision.importance)
+                                                    importance=decision.importance,
+                                                    share=featured or breaking)
         headline = text.splitlines()[0][:200]
         category = "analysis" if not is_news else ("featured" if featured else decision.category)
         self.storage.add_post(today, item.source, item.key, category, headline, text, message_id)
