@@ -708,3 +708,44 @@ class NewsTopicTests(_ut.TestCase):
         storage.add_post("2026-12-01", "x", "k2", "lesson", "h", "t", 2)
         p.settings.news_min_gap_minutes = 0
         self.assertFalse(p.news_too_soon())
+
+
+class FacebookScheduleTests(unittest.TestCase):
+    def test_schedule_and_dedup(self):
+        import asyncio, tempfile
+        from types import SimpleNamespace
+        from bot.fb_schedule import schedule_page_posts, post_time
+        from bot.storage import Storage
+
+        class FakeFB:
+            def __init__(self):
+                self.scheduled, self.published = [], []
+            async def scheduled_messages(self):
+                return ["already there #كوين_بابا"]
+            async def schedule(self, message, image, when):
+                self.scheduled.append((message, when)); return "s1"
+            async def _publish(self, message, image):
+                self.published.append(message); return "p1"
+            async def _publish_story(self, image):
+                return "st"
+
+        settings = SimpleNamespace(timezone="Asia/Dubai", facebook={"max_hashtags": 5})
+        posts = [
+            {"time": "2027-01-10 18:00", "text": "البيتكوين اليوم https://x.com/a"},
+            {"time": "2027-01-10 19:00", "text": "already there #كوين_بابا"},
+            {"time": "2027-01-01 08:00", "text": "قديم بزاف"},
+            {"time": "2027-01-10 09:05", "text": "دابا"},
+        ]
+        now = post_time({"time": "2027-01-10 09:00"}, "Asia/Dubai")
+        with tempfile.TemporaryDirectory() as d:
+            storage = Storage(f"{d}/db.sqlite")
+            fb = FakeFB()
+            n = asyncio.run(schedule_page_posts(settings, storage, fb, posts=posts, now=now))
+            self.assertEqual(n, 2)
+            self.assertEqual(len(fb.scheduled), 1)
+            self.assertNotIn("http", fb.scheduled[0][0])
+            self.assertIn("#بيتكوين", fb.scheduled[0][0])
+            self.assertEqual(fb.published, [fb.published[0]])
+            self.assertTrue(fb.published[0].startswith("دابا"))
+            # second run: nothing is sent twice
+            self.assertEqual(asyncio.run(schedule_page_posts(settings, storage, fb, posts=posts, now=now)), 0)

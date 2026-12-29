@@ -208,6 +208,14 @@ async def run_once(settings) -> None:
                 log.warning("Trade ideas failed (will retry next run): %s", exc)
             finally:
                 await ideas_pub.close()
+        if publisher.facebook:
+            from bot.fb_schedule import schedule_page_posts
+            try:
+                n = await schedule_page_posts(settings, storage, publisher.facebook, alert)
+                if n:
+                    log.info("Facebook: %d scheduled post(s) sent", n)
+            except Exception as exc:
+                log.warning("Scheduled Facebook posts failed (will retry next run): %s", exc)
         log.info("Run finished: %d published", pipeline.published)
     finally:
         await pipeline.close()
