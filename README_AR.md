@@ -50,3 +50,8 @@
   وزيدهم حتى فـ GitHub > Settings > Secrets بنفس السمية (`FB_PAGE_ID` و `FB_PAGE_TOKEN`).
 - **التجربة:** `python3 run.py facebook-check` (كيقرا سمية الصفحة بلا ما ينشر)، ومن بعد `enabled: true`.
 - أي مشكل فـ فيسبوك ما كيوقفش النشر فـ Telegram، وكيوصلك تنبيه.
+
+## 🗓️ المنشورات المجدولة فـ صفحة فيسبوك
+كتب المنشورات فـ `scheduled_posts.yaml` (الوقت بتوقيت الإمارات، النص، صورة اختيارية فـ `assets/scheduled/`).
+البوت كيصيفط كل منشور جديد لـ Facebook فأول نوبة، وFacebook كينشرو فالدقيقة بالضبط (من 10 دقايق حتى 30 يوم).
+كتلقاهم فـ Meta Business Suite ← Planner. ما كيتعاودوش جوج مرات.

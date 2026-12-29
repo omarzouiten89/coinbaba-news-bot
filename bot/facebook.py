@@ -234,6 +234,39 @@ class FacebookPage:
         log.info("Facebook: published %s", post_id)
         return post_id
 
+    async def scheduled_messages(self) -> List[str]:
+        """Texts of the posts already waiting in the Page's own schedule (to never schedule one twice)."""
+        if self.dry_run:
+            return []
+        await self._ensure_page()
+        resp = await self._client.get(self.base + f"{self.page_id}/scheduled_posts", params={
+            "fields": "message", "limit": 100, "access_token": self.token})
+        data = resp.json()
+        if "error" in data:
+            raise RuntimeError(data["error"].get("message", "unknown error"))
+        return [p.get("message", "") for p in data.get("data", [])]
+
+    async def schedule(self, message: str, image: Optional[bytes], when: int) -> Optional[str]:
+        """Hands the post to Facebook's own scheduler: Facebook publishes it at `when` (unix time),
+        to the minute, even if the bot is not running then."""
+        if self.dry_run:
+            print(f"[DRY RUN Facebook] scheduled for {when}: {message[:80]}")
+            return "dry-run-scheduled"
+        await self._ensure_page()
+        data = {"message": message, "published": "false", "scheduled_publish_time": str(when),
+                "access_token": self.token}
+        if image:
+            resp = await self._client.post(self.base + f"{self.page_id}/photos", data=data,
+                                           files={"source": ("photo.jpg", image)})
+        else:
+            resp = await self._client.post(self.base + f"{self.page_id}/feed", data=data)
+        out = resp.json()
+        if "error" in out:
+            raise RuntimeError(out["error"].get("message", "unknown error"))
+        post_id = out.get("post_id") or out.get("id")
+        log.info("Facebook: scheduled %s for %s", post_id, when)
+        return post_id
+
     async def close(self) -> None:
         await self._client.aclose()
 
